@@ -758,7 +758,9 @@ func Regex(ctx *context.Context, left, right value.Value) (value.Value, error) {
 					fmt.Errorf("failed to match regular expression %s: %w", rv.Value, err),
 				)
 			}
-			if len(matches) > 0 {
+			// NOT SET never matches on Fastly, even a pattern that matches the
+			// empty string: https://fiddle.fastly.dev/fiddle/88942409
+			if len(matches) > 0 && !lv.IsNotSet {
 				// Important: regex matched group variables are reset if matching is succeeded
 				// see: https://fiddle.fastly.dev/fiddle/3e5320ef
 				ctx.RegexMatchedValues = make(map[string]*value.String)
@@ -786,7 +788,7 @@ func Regex(ctx *context.Context, left, right value.Value) (value.Value, error) {
 					fmt.Errorf("failed to match regular expression %s: %w", rv.Value, err),
 				)
 			}
-			if len(matches) > 0 {
+			if len(matches) > 0 && !lv.IsNotSet {
 				ctx.RegexMatchedValues = make(map[string]*value.String)
 				for j, m := range matches {
 					ctx.RegexMatchedValues[fmt.Sprint(j)] = &value.String{Value: m}
