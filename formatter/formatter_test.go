@@ -379,6 +379,22 @@ set req.http.Foo = "bar";  // why
 # END SNIPPET redirect.vcl
 `,
 		},
+		{
+			// Fastly accepts a label as the last statement of a snippet:
+			// https://fiddle.fastly.dev/fiddle/29bee221
+			name: "goto label as the last statement is kept",
+			input: `if (req.http.Foo) {
+  goto done;
+}
+set req.http.Bar = "baz";
+done:`,
+			expect: `if (req.http.Foo) {
+  goto done;
+}
+set req.http.Bar = "baz";
+done:
+`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -405,4 +421,14 @@ func TestFormatKeepsCommentAfterTheLastDeclaration(t *testing.T) {
 `
 
 	assert(t, input, expect, nil)
+}
+
+// A file with only comments has no declaration for its comments to follow, so no
+// empty line should be put before them.
+func TestFormatCommentOnlyFile(t *testing.T) {
+	input := `# @scope: recv
+# nothing here yet
+`
+
+	assert(t, input, input, nil)
 }

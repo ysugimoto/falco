@@ -119,7 +119,10 @@ func (f *Formatter) Format(vcl *ast.VCL) io.Reader {
 		}
 		buf.WriteString(decl.Buffer)
 	}
-	buf.WriteString("\n")
+	// A file of only comments would otherwise start with an empty line
+	if len(decls) > 0 || len(vcl.Trailing) == 0 {
+		buf.WriteString("\n")
+	}
 	// Comments after the last declaration belong to no declaration, so they are
 	// written here or they would be dropped.
 	buf.WriteString(f.formatComment(vcl.Trailing, "\n", 0))

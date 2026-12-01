@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -1401,6 +1402,141 @@ func TestParseTrailingComments(t *testing.T) {
 			}
 			if v := vcl.Trailing[0].String(); v != "// END" {
 				t.Errorf("Trailing comment is %q, want %q", v, "// END")
+			}
+		})
+	}
+}
+
+// A goto label is a statement of a single token, so a snippet ending with one has
+// EOF right after it. Fastly accepts a label as the last statement of a snippet:
+// https://fiddle.fastly.dev/fiddle/29bee221
+func TestParseSnippetEndingWithGotoDestination(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		length   int
+		trailing int
+	}{
+		{
+			name: "after other statements",
+			input: `if (req.http.Foo) {
+  goto done;
+}
+set req.http.Bar = "baz";
+done:`,
+			length: 3,
+		},
+		{
+			name:   "as the only statement",
+			input:  `done:`,
+			length: 1,
+		},
+		{
+			name: "followed by a comment",
+			input: `set req.http.Bar = "baz";
+done:
+# END`,
+			length:   2,
+			trailing: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			vcl, err := New(lexer.NewFromString(tt.input)).ParseVCLOrSnippet()
+			if err != nil {
+				t.Fatalf("Unexpected parser error: %s", err)
+			}
+			if !vcl.IsSnippet {
+				t.Fatalf("Input was not parsed as a snippet")
+			}
+			if len(vcl.Statements) != tt.length {
+				t.Fatalf("Statements has %d statement(s), want %d", len(vcl.Statements), tt.length)
+			}
+			last, ok := vcl.Statements[len(vcl.Statements)-1].(*ast.GotoDestinationStatement)
+			if !ok {
+				t.Fatalf("Last statement is %T, want *ast.GotoDestinationStatement", vcl.Statements[len(vcl.Statements)-1])
+			}
+			if last.Name.Value != "done:" {
+				t.Errorf("Goto destination is %q, want %q", last.Name.Value, "done:")
+			}
+			if len(vcl.Trailing) != tt.trailing {
+				t.Errorf("Trailing has %d comment(s), want %d", len(vcl.Trailing), tt.trailing)
+			}
+		})
+	}
+}
+
+// A goto destination is a name followed by a colon. A header subfield such as
+// req.http.A:B also has a colon in it, and must not be taken for one.
+func TestIsGotoDestination(t *testing.T) {
+	tests := []struct {
+		literal string
+		expect  bool
+	}{
+		{literal: "done:", expect: true},
+		{literal: "done", expect: false},
+		{literal: ":", expect: false},
+		{literal: "req.http.A:B", expect: false},
+		{literal: "a:b:", expect: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.literal, func(t *testing.T) {
+			if v := isGotoDestination(token.Token{Type: token.IDENT, Literal: tt.literal}); v != tt.expect {
+				t.Errorf("isGotoDestination(%q) = %t, want %t", tt.literal, v, tt.expect)
+			}
+		})
+	}
+}
+
+// The last token of a snippet is parsed as a statement, so an invalid one must be
+// reported as itself, not as the EOF after it.
+func TestParseSnippetReportsInvalidLastToken(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		literal  string
+		line     int
+		position int
+		message  string
+	}{
+		{
+			name: "unmatched closing brace",
+			input: `set req.http.Foo = "bar";
+}`,
+			literal:  "}",
+			line:     2,
+			position: 1,
+			message:  `Unexpected token "}"`,
+		},
+		{
+			name: "header subfield is not a goto destination",
+			input: `set req.http.Foo = "bar";
+req.http.A:B`,
+			literal:  "req.http.A:B",
+			line:     2,
+			position: 1,
+			message:  `Unexpected token "req.http.A:B", expects goto destination`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := New(lexer.NewFromString(tt.input)).ParseVCLOrSnippet()
+			var pe *ParseError
+			if !errors.As(err, &pe) {
+				t.Fatalf("Expected a ParseError, got %v", err)
+			}
+			if pe.Token.Literal != tt.literal || pe.Token.Line != tt.line || pe.Token.Position != tt.position {
+				t.Errorf(
+					"Error reports %q at %d:%d, want %q at %d:%d",
+					pe.Token.Literal, pe.Token.Line, pe.Token.Position,
+					tt.literal, tt.line, tt.position,
+				)
+			}
+			if pe.Message != tt.message {
+				t.Errorf("Error message is %q, want %q", pe.Message, tt.message)
 			}
 		})
 	}

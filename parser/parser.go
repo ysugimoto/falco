@@ -317,7 +317,9 @@ func (p *Parser) Parse() (ast.Statement, error) {
 func (p *Parser) ParseSnippetVCL() ([]ast.Statement, error) {
 	var statements []ast.Statement
 
-	for !p.PeekTokenIs(token.EOF) {
+	// Loop on the current token rather than the peek token: a goto destination is a
+	// single-token statement, so a snippet ending with one has EOF as its peek token.
+	for !p.CurTokenIs(token.EOF) {
 		var stmt ast.Statement
 		var err error
 
@@ -374,20 +376,16 @@ func (p *Parser) ParseSnippetVCL() ([]ast.Statement, error) {
 				stmt, err = p.ParseGotoDestination()
 			}
 		default:
-			err = UnexpectedToken(p.peekToken)
+			err = UnexpectedToken(p.curToken)
 		}
 
 		if err != nil {
 			return nil, errors.WithStack(err)
 		}
 		statements = append(statements, stmt)
-		p.NextToken() // point to statement
+		p.NextToken() // point to the next statement, or EOF
 	}
 
-	// Parsing the last statement already leaves the current token on EOF, and
-	// advancing past it would drop the comments it carries.
-	if !p.CurTokenIs(token.EOF) {
-		p.NextToken() // point to EOF
-	}
+	// Stay on EOF: advancing past it would drop the comments it carries.
 	return statements, nil
 }
