@@ -14,72 +14,47 @@ import (
 // Arguments may be:
 // - STRING
 // Reference: https://developer.fastly.com/reference/vcl/functions/strings/urldecode/
+// Full decoding cases are in shared/url_codec_test.go.
+// Expectations are Fastly's results from https://fiddle.fastly.dev/fiddle/7a8cc8d1
 func Test_Urldecode(t *testing.T) {
 	tests := []struct {
 		input  string
 		expect string
+		notSet bool
 	}{
-		{
-			input:  "",
-			expect: "",
-		},
-		{
-			input:  "ab",
-			expect: "ab",
-		},
-		{
-			input:  "%E3%81%82",
-			expect: "あ",
-		},
-		{
-			input:  "%F0%A0%AE%B7%F0%9F%98%AF",
-			expect: "𠮷😯",
-		},
-		{
-			input:  "%01%02%03%04%05%06%07%08%09%0A%0B%0C%0D%0E%0F",
-			expect: string([]byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F}),
-		},
-		{
-			input:  "%10%11%12%13%14%15%16%17%18%19%1A%1B%1C%1D%1E%1F",
-			expect: string([]byte{0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F}),
-		},
-		{
-			input:  "%20%21%22%23%24%25%26%27%28%29%2A%2B%2C-.%2F",
-			expect: ` !"#$%&'()*+,-./`,
-		},
-		{
-			input:  "0123456789%3A%3B%3C%3D%3E%3F",
-			expect: "0123456789:;<=>?",
-		},
-		{
-			input:  "%40ABCDEFGHIJKLMNOPQRSTUVWXYZ%5B%5C%5D%5E_",
-			expect: "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_",
-		},
-		{
-			input:  "%60abcdefghijklmnopqrstuvwxyz%7B%7C%7D~",
-			expect: "`abcdefghijklmnopqrstuvwxyz{|}~",
-		},
-		{
-			input:  "%7F",
-			expect: string([]byte{0x7F}),
-		},
-		{
-			input:  "hello%20world",
-			expect: "hello world",
-		},
+		{input: "", expect: ""},
+		{input: "hello%20world+!", expect: "hello world !"},
+		{input: "%E3%81%82", expect: "あ"},
+		{input: "%2541", expect: "%41"},
+		{input: "a%00x", expect: "a"},
+		{input: "100%", expect: "100"},
+		{input: "x%80y", expect: "x\x80y"},
+		// Fastly returns not set without setting fastly.error
+		{input: "a%zz", notSet: true},
+		{input: "a%2g", notSet: true},
 	}
 
-	for i, tt := range tests {
-		ret, err := Urldecode(&context.Context{}, &value.String{Value: tt.input})
+	for _, tt := range tests {
+		ctx := &context.Context{}
+		ret, err := Urldecode(ctx, &value.String{Value: tt.input})
 		if err != nil {
-			t.Errorf("[%d] Unexpected error: %s", i, err)
+			t.Errorf("urldecode(%q): unexpected error: %s", tt.input, err)
+			continue
 		}
 		if ret.Type() != value.StringType {
-			t.Errorf("[%d] Unexpected return type, expect=STRING, got=%s", i, ret.Type())
+			t.Errorf("urldecode(%q): unexpected return type, expect=STRING, got=%s", tt.input, ret.Type())
+			continue
+		}
+		if ctx.FastlyError != nil {
+			t.Errorf("urldecode(%q): unexpected fastly.error %q", tt.input, ctx.FastlyError.Value)
 		}
 		v := value.Unwrap[*value.String](ret)
+		if v.IsNotSet != tt.notSet {
+			t.Errorf("urldecode(%q): IsNotSet=%t, want %t", tt.input, v.IsNotSet, tt.notSet)
+			continue
+		}
 		if diff := cmp.Diff(tt.expect, v.Value); diff != "" {
-			t.Errorf("[%d] Return value unmatch, diff=%s", i, diff)
+			t.Errorf("urldecode(%q) mismatch (-want +got):\n%s", tt.input, diff)
 		}
 	}
 }
