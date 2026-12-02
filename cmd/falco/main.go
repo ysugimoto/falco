@@ -121,7 +121,8 @@ func main() {
 	switch c.Commands.At(0) {
 	case subcommandTerraform:
 		isTerraform = true
-		fastlyServices, err := terraform.ParseStdin(os.Stdin)
+		var fastlyServices []*terraform.FastlyService
+		fastlyServices, err = terraform.ParseStdin(os.Stdin)
 		if err == nil {
 			resolvers = resolver.NewTerraformResolver(fastlyServices)
 			fetcher = terraform.NewTerraformFetcher(fastlyServices)
@@ -185,7 +186,21 @@ func main() {
 		os.Exit(Fail)
 	}
 
+	if runResolvers(c, fetcher, action, resolvers) {
+		os.Exit(Fail)
+	}
+}
+
+// runResolvers runs the action against every resolver and reports whether any
+// of them failed.
+//
+// It keeps going after a failure. fmt gets one resolver per file and terraform
+// one per service, and these are independent of each other. Stopping at the
+// first failure would leave the rest unprocessed, with nothing to show that the
+// run was cut short.
+func runResolvers(c *config.Config, fetcher snippet.Fetcher, action string, resolvers []resolver.Resolver) bool {
 	var shouldExit bool
+
 	for _, v := range resolvers {
 		if name := v.Name(); name != "" {
 			writeln(white, `Lint service of "%s"`, name)
@@ -221,13 +236,10 @@ func main() {
 
 		if exitErr == ErrExit {
 			shouldExit = true
-			break
 		}
 	}
 
-	if shouldExit {
-		os.Exit(Fail)
-	}
+	return shouldExit
 }
 
 func runLint(runner *Runner, rslv resolver.Resolver) error {
@@ -548,6 +560,10 @@ func runTest(runner *Runner, rslv resolver.Resolver) error {
 }
 
 func runFormat(runner *Runner, rslv resolver.Resolver) error {
+	if runner.config.Format.Check && runner.config.Format.Overwrite {
+		writeln(red, "fmt cannot be used with both --check and --write at the same time")
+		return ErrExit
+	}
 	if err := runner.Format(rslv); err != nil {
 		if err != ErrParser {
 			writeln(red, err.Error())

@@ -68,8 +68,10 @@ func clearComments(m *ast.Meta) *ast.Meta {
 	return &mm
 }
 
+// The colon must end the literal: a header subfield like req.http.A:B also has
+// exactly one colon in it.
 func isGotoDestination(t token.Token) bool {
-	components := strings.Split(t.Literal, ":")
+	name, ok := strings.CutSuffix(t.Literal, ":")
 
-	return len(components) == 2
+	return ok && name != "" && !strings.Contains(name, ":")
 }
