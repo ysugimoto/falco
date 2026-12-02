@@ -1052,7 +1052,7 @@ func (p *Parser) ParseGotoStatement() (*ast.GotoStatement, error) {
 
 func (p *Parser) ParseGotoDestination() (*ast.GotoDestinationStatement, error) {
 	if !isGotoDestination(p.curToken.Token) {
-		return nil, errors.WithStack(UnexpectedToken(p.peekToken, "IDENT"))
+		return nil, errors.WithStack(UnexpectedToken(p.curToken, "goto destination"))
 	}
 
 	stmt := &ast.GotoDestinationStatement{
