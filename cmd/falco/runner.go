@@ -561,6 +561,18 @@ func (r *Runner) Format(rslv resolver.Resolver) error {
 	}
 
 	formatted := formatter.New(r.config.Format).Format(vcl)
+	if r.config.Format.Check {
+		formattedBuf := new(strings.Builder)
+		_, err := io.Copy(formattedBuf, formatted)
+		if err != nil {
+			return errors.WithStack(err)
+		}
+		formattedString := formattedBuf.String()
+		if main.Data != formattedString {
+			return errors.WithStack(fmt.Errorf("%s requires formatting", main.Name))
+		}
+		return nil
+	}
 	if !r.config.Format.Overwrite {
 		if _, err := io.Copy(os.Stdout, formatted); err != nil {
 			return err
@@ -568,8 +580,16 @@ func (r *Runner) Format(rslv resolver.Resolver) error {
 		return nil
 	}
 
+	if err := writeFormattedFile(main.Name, formatted); err != nil {
+		return err
+	}
+	writeln(cyan, "Formatted %s.", main.Name)
+	return nil
+}
+
+func writeFormattedFile(name string, formatted io.Reader) error {
 	// Rename must replace the target, not a symlink pointing to it.
-	target, err := filepath.EvalSymlinks(main.Name)
+	target, err := filepath.EvalSymlinks(name)
 	if err != nil {
 		return errors.WithStack(err)
 	}
@@ -613,7 +633,5 @@ func (r *Runner) Format(rslv resolver.Resolver) error {
 		return errors.WithStack(err)
 	}
 
-	// After the rename, so a failed run no longer reports the file as formatted.
-	writeln(cyan, "Formatted %s.", main.Name)
 	return nil
 }

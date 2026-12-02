@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/iotest"
 
 	"github.com/ysugimoto/falco/v2/config"
 	"github.com/ysugimoto/falco/v2/interpreter"
@@ -455,6 +456,12 @@ func TestTester(t *testing.T) {
 			main:   "../../examples/testing/string_coercion/default.vcl",
 			filter: "*string_coercion/default.test.vcl",
 			passes: 21,
+		},
+		{
+			name:   "return upgrade in vcl_recv",
+			main:   "../../examples/testing/websocket_upgrade/default.vcl",
+			filter: "*websocket_upgrade/default.test.vcl",
+			passes: 3,
 		},
 	}
 
@@ -968,11 +975,7 @@ func TestFormatOverwriteRejectsReadOnlyFile(t *testing.T) {
 	}
 }
 
-// A file of bare statements, which is what a Fastly custom snippet looks like,
-// makes formatter.Format return a nil io.Reader and the io.Copy in Format panic.
-// That is a separate bug. The point here is that the file on disk survives it:
-// truncating the original before the formatted output exists left a 0-byte file.
-func TestFormatOverwriteKeepsTheFileWhenFormattingFails(t *testing.T) {
+func TestWriteFormattedFilePreservesOriginalOnCopyError(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "snippet.vcl")
 	const src = "set req.http.X-Foo = \"bar\";\n"
@@ -980,17 +983,18 @@ func TestFormatOverwriteKeepsTheFileWhenFormattingFails(t *testing.T) {
 		t.Fatalf("write: %s", err)
 	}
 
-	func() {
-		defer func() { _ = recover() }()
-		_ = formatFile(t, path)
-	}()
+	readErr := errors.New("formatted output interrupted")
+	formatted := io.MultiReader(bytes.NewBufferString("partial output"), iotest.ErrReader(readErr))
+	if err := writeFormattedFile(path, formatted); !errors.Is(err, readErr) {
+		t.Fatalf("write error = %v, want %v", err, readErr)
+	}
 
 	got, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read back: %s", err)
 	}
-	if !bytes.Contains(got, []byte("X-Foo")) {
-		t.Errorf("the file lost its contents: %q", got)
+	if string(got) != src {
+		t.Errorf("original file changed: %q", got)
 	}
 
 	entries, err := os.ReadDir(dir)
@@ -999,5 +1003,54 @@ func TestFormatOverwriteKeepsTheFileWhenFormattingFails(t *testing.T) {
 	}
 	if len(entries) != 1 {
 		t.Errorf("%d file(s) in the directory, want no temporary left behind: %v", len(entries), entries)
+	}
+}
+
+func formatResolver(t *testing.T, content string, args ...string) (*config.Config, resolver.Resolver, string) {
+	t.Helper()
+
+	path := writeVCL(t, t.TempDir(), "default.vcl", content)
+	c, err := config.New(append(append([]string{"fmt"}, args...), path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rslv, err := resolver.NewGlobResolver(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, rslv[0], path
+}
+
+// The passing case is covered end to end by TestFormatVisitsEveryFile.
+func TestFormatCheckFailsOnUnformattedFile(t *testing.T) {
+	c, rslv, path := formatResolver(t, unformattedVCL, "--check")
+
+	var err error
+	stdout := captureStdout(t, func() {
+		err = NewRunner(c, nil).Format(rslv)
+	})
+	if err == nil || err.Error() != path+" requires formatting" {
+		t.Errorf("expected a requires formatting error, got %v", err)
+	}
+	if stdout != "" {
+		t.Errorf("expected nothing on stdout, got %q", stdout)
+	}
+	if got := readFile(t, path); got != unformattedVCL {
+		t.Errorf("file was modified: %q", got)
+	}
+}
+
+func TestFormatRejectsCheckWithWrite(t *testing.T) {
+	buf := captureOutput(t)
+
+	c, rslv, path := formatResolver(t, unformattedVCL, "--check", "-w")
+	if err := runFormat(NewRunner(c, nil), rslv); err != ErrExit {
+		t.Errorf("expected ErrExit, got %v", err)
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("both --check and --write")) {
+		t.Errorf("expected a flag conflict message, got %q", buf.String())
+	}
+	if got := readFile(t, path); got != unformattedVCL {
+		t.Errorf("file was modified: %q", got)
 	}
 }
