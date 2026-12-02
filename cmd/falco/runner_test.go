@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -880,8 +881,12 @@ func TestFormatOverwrite(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "main.vcl")
 	const src = "sub vcl_recv {\n#FASTLY recv\nset req.http.X-Foo = \"bar\";\n}\n"
-	if err := os.WriteFile(path, []byte(src), 0o640); err != nil {
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatalf("write: %s", err)
+	}
+	// Set the initial mode independently of the process umask.
+	if err := os.Chmod(path, 0o640); err != nil {
+		t.Fatal(err)
 	}
 
 	if err := formatFile(t, path); err != nil {
@@ -912,6 +917,54 @@ func TestFormatOverwrite(t *testing.T) {
 	}
 	if len(entries) != 1 {
 		t.Errorf("%d file(s) in the directory, want only the formatted one: %v", len(entries), entries)
+	}
+}
+
+func TestFormatOverwriteFollowsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target.vcl")
+	if err := os.WriteFile(target, []byte("sub vcl_recv {\nreturn(pass);\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "main.vcl")
+	if err := os.Symlink(filepath.Base(target), link); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := formatFile(t, link); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.Readlink(link); err != nil || got != filepath.Base(target) {
+		t.Errorf("readlink = %q, %v; want %q", got, err, filepath.Base(target))
+	}
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(got, []byte("\n  return(pass);\n")) {
+		t.Errorf("target was not formatted: %q", got)
+	}
+}
+
+func TestFormatOverwriteRejectsReadOnlyFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write read-only files")
+	}
+	path := filepath.Join(t.TempDir(), "main.vcl")
+	const src = "sub vcl_recv {\nreturn(pass);\n}\n"
+	if err := os.WriteFile(path, []byte(src), 0o444); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := formatFile(t, path); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("format error = %v, want permission denied", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != src {
+		t.Errorf("read-only file was changed: %q", got)
 	}
 }
 

@@ -568,9 +568,23 @@ func (r *Runner) Format(rslv resolver.Resolver) error {
 		return nil
 	}
 
-	// Format into a temporary file in the same directory, then rename it over the
-	// original. Truncating the original first loses it if anything fails in between.
-	tmp, err := os.CreateTemp(filepath.Dir(main.Name), "."+filepath.Base(main.Name)+".falco-")
+	// Rename must replace the target, not a symlink pointing to it.
+	target, err := filepath.EvalSymlinks(main.Name)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	// Rename checks directory permissions, so check write access to the file
+	// itself without truncating it.
+	original, err := os.OpenFile(target, os.O_WRONLY, 0)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	if err := original.Close(); err != nil {
+		return errors.WithStack(err)
+	}
+
+	// Keep the temporary file on the same filesystem for atomic replacement.
+	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".falco-")
 	if err != nil {
 		return errors.WithStack(err)
 	}
@@ -588,14 +602,14 @@ func (r *Runner) Format(rslv resolver.Resolver) error {
 		return errors.WithStack(err)
 	}
 	// os.CreateTemp uses 0600, so carry over the original permissions.
-	stat, err := os.Stat(main.Name)
+	stat, err := os.Stat(target)
 	if err != nil {
 		return errors.WithStack(err)
 	}
 	if err := os.Chmod(tmpName, stat.Mode().Perm()); err != nil {
 		return errors.WithStack(err)
 	}
-	if err := os.Rename(tmpName, main.Name); err != nil {
+	if err := os.Rename(tmpName, target); err != nil {
 		return errors.WithStack(err)
 	}
 
