@@ -220,6 +220,7 @@ var BackendPropertyTypes = map[string]types.Type{
 	"min_tls_version":          types.StringType,
 	"ssl_check_cert":           types.IDType,
 	"ssl_ciphers":              types.StringType,
+	"ssl_enable_pq_kex":        types.IDType,
 	"ssl_sni_hostname":         types.StringType,
 	"between_bytes_timeout":    types.RTimeType,
 	"connect_timeout":          types.RTimeType,
