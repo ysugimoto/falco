@@ -10,6 +10,11 @@ func builtinIdentifiers() map[string]struct{} {
 		"always": {},
 		"never":  {},
 
+		// use for backend.ssl_enable_pq_kex, which also accepts "default" listed below
+		// https://www.fastly.com/documentation/reference/vcl/declarations/backend/
+		"yes": {},
+		"no":  {},
+
 		// use for crypto.encrypt_xxx function cipher argument
 		// https://developer.fastly.com/reference/vcl/functions/cryptographic/crypto-encrypt-hex/
 		"aes128": {},
