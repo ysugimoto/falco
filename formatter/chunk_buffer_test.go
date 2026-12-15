@@ -57,6 +57,55 @@ incididunt ut labore et dolore magna aliqua`,
 			},
 			expect: `lorem ipsum dolor sit amet, consectetur adipiscing elit,`,
 		},
+		{
+			// A chunk can carry its own line feeds: a long string like {"..."} spans as
+			// many lines as it was written with. Its length is not a width on the line
+			// it started on, so charging the whole of it against the line width folds
+			// what comes after it for no reason.
+			name:      "multi-line chunk does not consume the line width",
+			maxLength: 40,
+			input: []string{
+				`{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+cc"}`,
+				"var.x",
+				"var.y",
+			},
+			expect: `{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+cc"} var.x var.y`,
+		},
+		{
+			// The column a multi-line chunk leaves behind is the width of the text
+			// after its last line feed, so what follows is folded against that.
+			// Counting the whole chunk folds here too, so this does not guard the
+			// over-count; it guards against counting only the chunk's first line.
+			name:      "multi-line chunk leaves the column at its last line",
+			maxLength: 40,
+			input: []string{
+				`{"aaaa
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}`,
+				"var.x",
+			},
+			expect: `{"aaaa
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+var.x`,
+		},
+		{
+			// Whether a multi-line chunk fits is decided by its first line alone. It
+			// has to follow another token to test that: a chunk first on the line
+			// that is wrongly folded only gains a leading line feed, which
+			// ChunkedString trims.
+			name:      "multi-line chunk fits by its first line",
+			maxLength: 40,
+			input: []string{
+				"var.y",
+				`{"aaaa
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}`,
+			},
+			expect: `var.y {"aaaa
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -179,6 +228,21 @@ func TestChunkBufferInExpression(t *testing.T) {
 			expect: `set req.http.Value = req.http.Host req.http.X-Forwarded-Host
                      if(req.http.Foo, "foo", "bar")
                      {"lorem ipsum dolor sit amet"};`,
+		},
+		{
+			// The last line of the string is exactly as wide as the prefix, so the
+			// column it leaves equals the head width. Something is still on the line,
+			// so what follows needs its separating space.
+			name:      "multi-line chunk ending at the head column",
+			maxLength: 80,
+			prefix:    "set req.http.X = ",
+			input: []string{
+				`{"a
+xxxxxxxxxxxxxxx"}`,
+				"var.x",
+			},
+			expect: `set req.http.X = {"a
+xxxxxxxxxxxxxxx"} var.x;`,
 		},
 	}
 
