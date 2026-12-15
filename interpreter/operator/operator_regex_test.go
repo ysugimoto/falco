@@ -575,11 +575,12 @@ func TestRegexOperator(t *testing.T) {
 			groups  map[string]*value.String
 		}{
 			{
-				name:    "^$ does not match empty string (PCRE behavior)",
+				// https://fiddle.fastly.dev/fiddle/38b8cc11
+				name:    "^$ matches empty string",
 				input:   "",
 				pattern: "^$",
-				expect:  false, // PCRE doesn't match empty string with ^$ (unlike Go regexp)
-				groups:  map[string]*value.String{},
+				expect:  true,
+				groups:  map[string]*value.String{"0": {Value: ""}},
 			},
 			{
 				name:    "^abc matches prefix",
@@ -709,11 +710,12 @@ func TestRegexOperator(t *testing.T) {
 				},
 			},
 			{
-				name:    "empty string does not match ^(.*)$ (PCRE behavior)",
+				// https://fiddle.fastly.dev/fiddle/38b8cc11
+				name:    "empty string matches ^(.*)$",
 				input:   "",
 				pattern: `^(.*)$`,
-				expect:  false, // PCRE doesn't match empty string (unlike Go regexp)
-				groups:  map[string]*value.String{},
+				expect:  true,
+				groups:  map[string]*value.String{"0": {Value: ""}, "1": {Value: ""}},
 			},
 		}
 
@@ -979,4 +981,45 @@ func TestRegexOperator(t *testing.T) {
 			})
 		}
 	})
+}
+
+// On Fastly a NOT SET value never matches, even a pattern that matches the
+// empty string, while an empty string does match. See
+// https://fiddle.fastly.dev/fiddle/9f235a5f (^$),
+// https://fiddle.fastly.dev/fiddle/88942409 (.* and x*) and
+// https://fiddle.fastly.dev/fiddle/a3d0fc5e (NOT SET copied into a local).
+func TestRegexOperatorNotSet(t *testing.T) {
+	for _, pattern := range []string{"^$", ".*", "x*"} {
+		for _, right := range []value.Value{
+			&value.String{Value: pattern, Literal: true},
+			&value.Regex{Value: pattern},
+		} {
+			t.Run(pattern+" "+string(right.Type()), func(t *testing.T) {
+				tests := []struct {
+					name  string
+					left  *value.String
+					match bool
+				}{
+					{name: "NOT SET", left: &value.String{IsNotSet: true}, match: false},
+					{name: "empty string", left: &value.String{Value: ""}, match: true},
+				}
+				for _, tt := range tests {
+					ret, err := Regex(&context.Context{}, tt.left, right)
+					if err != nil {
+						t.Fatalf("Unexpected error: %s", err)
+					}
+					if got := value.Unwrap[*value.Boolean](ret).Value; got != tt.match {
+						t.Errorf("%s ~ %q: expected %v, got %v", tt.name, pattern, tt.match, got)
+					}
+					ret, err = NotRegex(&context.Context{}, tt.left, right)
+					if err != nil {
+						t.Fatalf("Unexpected error: %s", err)
+					}
+					if got := value.Unwrap[*value.Boolean](ret).Value; got != !tt.match {
+						t.Errorf("%s !~ %q: expected %v, got %v", tt.name, pattern, !tt.match, got)
+					}
+				}
+			})
+		}
+	}
 }

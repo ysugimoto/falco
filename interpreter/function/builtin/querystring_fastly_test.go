@@ -78,15 +78,6 @@ func describeArgs(args []value.Value) string {
 	return strings.Join(parts, ", ")
 }
 
-// pcreEmptyMatch marks rows where falco still differs from Fastly because the
-// go-pcre wrapper never reports a match that is empty (it skips a leading empty
-// match and returns nil for an empty subject). On Fastly a pattern such as "^",
-// "$", "\b" or "(?=k)" matches a name wherever it finds an empty match; in
-// falco an empty match never counts.
-// The builtins special-case the empty pattern; the general fix belongs in the
-// wrapper. https://fiddle.fastly.dev/fiddle/1cb2a444
-const pcreEmptyMatch = "go-pcre ignores empty regex matches"
-
 func Test_QuerystringFastlyFidelity(t *testing.T) {
 	s := func(v string) *value.String { return &value.String{Value: v} }
 	b := func(v bool) *value.Boolean { return &value.Boolean{Value: v} }
@@ -96,7 +87,6 @@ func Test_QuerystringFastlyFidelity(t *testing.T) {
 		args   []value.Value
 		want   string
 		notSet bool
-		known  string // reason falco is known to differ; the row is skipped
 	}{
 		{fn: "remove", args: []value.Value{s(qsENC)}, want: "/p"},                                                                                                                                              // https://fiddle.fastly.dev/fiddle/9c4a3190 x-c000
 		{fn: "clean", args: []value.Value{s(qsENC)}, want: "/p?a=x+y&b=x%20y&c=x y&d=%2B&e=%2b&f=%41%7e&g=~-._*&h=!$'()*,;:@/"},                                                                                // https://fiddle.fastly.dev/fiddle/9c4a3190 x-c001
@@ -814,22 +804,22 @@ func Test_QuerystringFastlyFidelity(t *testing.T) {
 		{fn: "filter_except", args: []value.Value{s("/p?a=1&b=2&a=3"), s("a\xffa")}, want: "/p?a=1&a=3"},                                                                                                       // https://fiddle.fastly.dev/fiddle/e250b311 x-c986
 		{fn: "filter", args: []value.Value{s("/p?a=1&b=2&a=3"), s("b\xff")}, want: "/p?a=1&a=3"},                                                                                                               // https://fiddle.fastly.dev/fiddle/e250b311 x-c987
 		{fn: "filter_except", args: []value.Value{s("/p?a=1&b=2&a=3"), s("\xffb")}, want: "/p?b=2"},                                                                                                            // https://fiddle.fastly.dev/fiddle/e250b311 x-c988
-		{fn: "regfilter", args: []value.Value{s(qsREQ), s("^")}, want: "/p", known: pcreEmptyMatch},                                                                                                            // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1000
-		{fn: "regfilter_except", args: []value.Value{s(qsREQ), s("^")}, want: "/p?k=1&a=2&kx=3", known: pcreEmptyMatch},                                                                                        // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1001
-		{fn: "regfilter", args: []value.Value{s(qsREQ), s("$")}, want: "/p", known: pcreEmptyMatch},                                                                                                            // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1002
-		{fn: "regfilter_except", args: []value.Value{s(qsREQ), s("$")}, want: "/p?k=1&a=2&kx=3", known: pcreEmptyMatch},                                                                                        // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1003
-		{fn: "regfilter", args: []value.Value{s(qsREQ), s("x*")}, want: "/p", known: pcreEmptyMatch},                                                                                                           // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1004
-		{fn: "regfilter_except", args: []value.Value{s(qsREQ), s("x*")}, want: "/p?k=1&a=2&kx=3", known: pcreEmptyMatch},                                                                                       // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1005
-		{fn: "regfilter", args: []value.Value{s(qsREQ), s("(?=k)")}, want: "/p?a=2", known: pcreEmptyMatch},                                                                                                    // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1006
-		{fn: "regfilter_except", args: []value.Value{s(qsREQ), s("(?=k)")}, want: "/p?k=1&kx=3", known: pcreEmptyMatch},                                                                                        // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1007
-		{fn: "regfilter", args: []value.Value{s(qsREQ), s("\\b")}, want: "/p", known: pcreEmptyMatch},                                                                                                          // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1008
-		{fn: "regfilter_except", args: []value.Value{s(qsREQ), s("\\b")}, want: "/p?k=1&a=2&kx=3", known: pcreEmptyMatch},                                                                                      // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1009
-		{fn: "regfilter", args: []value.Value{s(qsREQ), s("(?:)")}, want: "/p", known: pcreEmptyMatch},                                                                                                         // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1010
-		{fn: "regfilter_except", args: []value.Value{s(qsREQ), s("(?:)")}, want: "/p?k=1&a=2&kx=3", known: pcreEmptyMatch},                                                                                     // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1011
-		{fn: "regfilter", args: []value.Value{s(qsREQ), s("k|")}, want: "/p", known: pcreEmptyMatch},                                                                                                           // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1012
-		{fn: "regfilter_except", args: []value.Value{s(qsREQ), s("k|")}, want: "/p?k=1&a=2&kx=3", known: pcreEmptyMatch},                                                                                       // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1013
-		{fn: "regfilter", args: []value.Value{s(qsREQ), s("^(?!k)")}, want: "/p?k=1&kx=3", known: pcreEmptyMatch},                                                                                              // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1014
-		{fn: "regfilter_except", args: []value.Value{s(qsREQ), s("^(?!k)")}, want: "/p?a=2", known: pcreEmptyMatch},                                                                                            // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1015
+		{fn: "regfilter", args: []value.Value{s(qsREQ), s("^")}, want: "/p"},                                                                                                                                   // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1000
+		{fn: "regfilter_except", args: []value.Value{s(qsREQ), s("^")}, want: "/p?k=1&a=2&kx=3"},                                                                                                               // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1001
+		{fn: "regfilter", args: []value.Value{s(qsREQ), s("$")}, want: "/p"},                                                                                                                                   // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1002
+		{fn: "regfilter_except", args: []value.Value{s(qsREQ), s("$")}, want: "/p?k=1&a=2&kx=3"},                                                                                                               // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1003
+		{fn: "regfilter", args: []value.Value{s(qsREQ), s("x*")}, want: "/p"},                                                                                                                                  // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1004
+		{fn: "regfilter_except", args: []value.Value{s(qsREQ), s("x*")}, want: "/p?k=1&a=2&kx=3"},                                                                                                              // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1005
+		{fn: "regfilter", args: []value.Value{s(qsREQ), s("(?=k)")}, want: "/p?a=2"},                                                                                                                           // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1006
+		{fn: "regfilter_except", args: []value.Value{s(qsREQ), s("(?=k)")}, want: "/p?k=1&kx=3"},                                                                                                               // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1007
+		{fn: "regfilter", args: []value.Value{s(qsREQ), s("\\b")}, want: "/p"},                                                                                                                                 // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1008
+		{fn: "regfilter_except", args: []value.Value{s(qsREQ), s("\\b")}, want: "/p?k=1&a=2&kx=3"},                                                                                                             // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1009
+		{fn: "regfilter", args: []value.Value{s(qsREQ), s("(?:)")}, want: "/p"},                                                                                                                                // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1010
+		{fn: "regfilter_except", args: []value.Value{s(qsREQ), s("(?:)")}, want: "/p?k=1&a=2&kx=3"},                                                                                                            // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1011
+		{fn: "regfilter", args: []value.Value{s(qsREQ), s("k|")}, want: "/p"},                                                                                                                                  // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1012
+		{fn: "regfilter_except", args: []value.Value{s(qsREQ), s("k|")}, want: "/p?k=1&a=2&kx=3"},                                                                                                              // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1013
+		{fn: "regfilter", args: []value.Value{s(qsREQ), s("^(?!k)")}, want: "/p?k=1&kx=3"},                                                                                                                     // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1014
+		{fn: "regfilter_except", args: []value.Value{s(qsREQ), s("^(?!k)")}, want: "/p?a=2"},                                                                                                                   // https://fiddle.fastly.dev/fiddle/1cb2a444 x-c1015
 		{fn: "globfilter_except", args: []value.Value{s("/p?a=0&b=1&z=2&-=3&]=4&[=5&.=6&!=7&\\=8&9=9&x=10&a]=11&[[=12&[a=13&ab=14&*=15&^=16&[!a=17&[a-=18&[a\\=19&[[.a.]]=20"), s("[[.a.]]")}, want: "/p?a=0"}, // https://fiddle.fastly.dev/fiddle/8581426a x-c1100
 		{fn: "globfilter_except", args: []value.Value{s("/p?a=0&b=1&z=2&-=3&]=4&[=5&.=6&!=7&\\=8&9=9&x=10&a]=11&[[=12&[a=13&ab=14&*=15&^=16&[!a=17&[a-=18&[a\\=19&[[.a.]b]=20"), s("[[.a.]b]")}, want: "/p?a=0&b=1"},                                             // https://fiddle.fastly.dev/fiddle/8581426a x-c1101
 		{fn: "globfilter_except", args: []value.Value{s("/p?a=0&b=1&z=2&-=3&]=4&[=5&.=6&!=7&\\=8&9=9&x=10&a]=11&[[=12&[a=13&ab=14&*=15&^=16&[!a=17&[a-=18&[a\\=19&[[.-.]]=20"), s("[[.-.]]")}, want: "/p?-=3"},                                                   // https://fiddle.fastly.dev/fiddle/8581426a x-c1102
@@ -916,9 +906,6 @@ func Test_QuerystringFastlyFidelity(t *testing.T) {
 
 	for i, tt := range tests {
 		t.Run(fmt.Sprintf("%03d_%s", i, tt.fn), func(t *testing.T) {
-			if tt.known != "" {
-				t.Skip(tt.known)
-			}
 			got := callQuerystring(t, tt.fn, tt.args)
 			if tt.notSet {
 				if !got.IsNotSet {
