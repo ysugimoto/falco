@@ -39,11 +39,6 @@ func Querystring_regfilter_except(ctx *context.Context, args ...value.Value) (va
 	v := value.Unwrap[*value.String](args[0])
 	name := value.Unwrap[*value.String](args[1])
 
-	// An empty pattern leaves the URL unchanged.
-	if name.Value == "" {
-		return &value.String{Value: v.Value}, nil
-	}
-
 	query := shared.ParseQuery(v.Value)
 
 	re, err := regex.Compile(name.Value)
