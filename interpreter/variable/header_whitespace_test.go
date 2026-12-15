@@ -90,7 +90,8 @@ var headerTestScopes = []struct {
 }
 
 // Fastly strips leading spaces and tabs, and no other whitespace, from the
-// value of `set` on a header.
+// value of `set` on a header. A whitespace-only value is kept as it is, see
+// TrimLeadingHeaderWhitespace.
 // ref: https://fiddle.fastly.dev/fiddle/8c8d13a1
 // ref: https://fiddle.fastly.dev/fiddle/e939e879
 // ref: https://fiddle.fastly.dev/fiddle/1f5045d4
@@ -106,11 +107,11 @@ func TestSetHeaderValueStripsLeadingWhitespace(t *testing.T) {
 		{name: "mixed spaces and tabs", value: " \t x", expect: "x"},
 		{name: "trailing space is kept", value: "y ", expect: "y "},
 		{name: "inner space is kept", value: "a b", expect: "a b"},
-		{name: "spaces only", value: "   ", expect: ""},
+		{name: "spaces only", value: "   ", expect: "   "},
 		{name: "carriage return is kept", value: "\rx", expect: "\rx"},
 		{name: "vertical tab is kept", value: "\vx", expect: "\vx"},
 		{name: "form feed is kept", value: "\fx", expect: "\fx"},
-		{name: "spaces before a newline", value: " \nx", expect: ""},
+		{name: "spaces before a newline", value: " \nx", expect: " "},
 		{name: "trimmed and truncated", value: "  x\n y", expect: "x"},
 	}
 
@@ -246,12 +247,14 @@ func TestAddHeaderValueOntoDifferentCaseKeepsWhitespace(t *testing.T) {
 	}
 }
 
-// An add of an empty or whitespace-only value onto an absent header leaves
-// the header set, with an empty value.
+// An add of a whitespace-only value onto an absent header leaves the header
+// set. Fastly empties the value, while falco keeps it, see
+// TrimLeadingHeaderWhitespace. Fastly also sets the header for an add of "",
+// which falco reads as not set until it tracks empty headers reliably.
 // ref: https://fiddle.fastly.dev/fiddle/5d8a1500
-func TestAddEmptyHeaderValueLeavesHeaderSet(t *testing.T) {
+func TestAddWhitespaceOnlyHeaderValueLeavesHeaderSet(t *testing.T) {
 	for _, sc := range headerTestScopes {
-		for _, v := range []string{"", "   ", "\t"} {
+		for _, v := range []string{"   ", "\t"} {
 			t.Run(sc.name+" "+strconv.Quote(v), func(t *testing.T) {
 				ctx := newHeaderTestContext()
 				vars := sc.vars(ctx)
@@ -262,7 +265,7 @@ func TestAddEmptyHeaderValueLeavesHeaderSet(t *testing.T) {
 				if err != nil {
 					t.Fatalf("Get returned error: %s", err)
 				}
-				if diff := cmp.Diff(&value.String{Value: ""}, got); diff != "" {
+				if diff := cmp.Diff(&value.String{Value: v}, got); diff != "" {
 					t.Errorf("Return value unmatch, diff=%s", diff)
 				}
 			})

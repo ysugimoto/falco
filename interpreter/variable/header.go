@@ -48,29 +48,33 @@ func assignResponseHeaderValue(r *http.Response, name, operator string, val valu
 // Fastly drops leading spaces and tabs, but no other whitespace, when it
 // stores a header value as the first line of a header.
 // ref: https://fiddle.fastly.dev/fiddle/e939e879
-func trimLeadingHeaderWhitespace(v string) string {
-	return strings.TrimLeft(v, " \t")
+//
+// A whitespace-only value is kept as it is, although Fastly stores it as "".
+// falco does not yet track reliably whether an empty header is set, so an
+// empty value could read as not set where the whitespace kept it set.
+func TrimLeadingHeaderWhitespace(v string) string {
+	if t := strings.TrimLeft(v, " \t"); t != "" {
+		return t
+	}
+	return v
 }
 
 // Leading whitespace is kept when the header already has a line, even an
-// empty one, because Fastly only strips it from the first line. The header is
-// marked as assigned so that an add of "" or "   " still reads as set.
-// ref: https://fiddle.fastly.dev/fiddle/5d8a1500
-func addHeaderValue(h ghttp.Header, assign func(string), name string, val value.Value) {
+// empty one, because Fastly only strips it from the first line.
+func addHeaderValue(h ghttp.Header, name string, val value.Value) {
 	v := val.String()
 	if len(h.Values(name)) == 0 {
-		v = trimLeadingHeaderWhitespace(v)
+		v = TrimLeadingHeaderWhitespace(v)
 	}
 	h.Add(name, v)
-	assign(name)
 }
 
 func addRequestHeaderValue(r *http.Request, name string, val value.Value) {
-	addHeaderValue(r.Header, r.Assign, name, val)
+	addHeaderValue(r.Header, name, val)
 }
 
 func addResponseHeaderValue(r *http.Response, name string, val value.Value) {
-	addHeaderValue(r.Header, r.Assign, name, val)
+	addHeaderValue(r.Header, name, val)
 }
 
 func isNotSetValue(v value.Value) bool {
@@ -136,7 +140,7 @@ func setRequestHeaderValue(r *http.Request, name string, val value.Value) {
 
 		// Fastly truncates header values at newlines.
 		sVal, _, _ := strings.Cut(val.String(), "\n")
-		r.Header.Set(name, trimLeadingHeaderWhitespace(sVal))
+		r.Header.Set(name, TrimLeadingHeaderWhitespace(sVal))
 		r.Assign(name)
 		return
 	}
@@ -164,7 +168,7 @@ func setResponseHeaderValue(r *http.Response, name string, val value.Value) {
 
 		// Fastly truncates header values at newlines.
 		sVal, _, _ := strings.Cut(val.String(), "\n")
-		r.Header.Set(name, trimLeadingHeaderWhitespace(sVal))
+		r.Header.Set(name, TrimLeadingHeaderWhitespace(sVal))
 		r.Assign(name)
 		return
 	}

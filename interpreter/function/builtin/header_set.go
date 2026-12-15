@@ -13,6 +13,7 @@ import (
 	"github.com/ysugimoto/falco/v2/interpreter/function/shared"
 	"github.com/ysugimoto/falco/v2/interpreter/limitations"
 	"github.com/ysugimoto/falco/v2/interpreter/value"
+	"github.com/ysugimoto/falco/v2/interpreter/variable"
 )
 
 const Header_set_Name = "header.set"
@@ -33,7 +34,10 @@ func Header_set_Validate(args []value.Value) error {
 
 func header_set(h http.Header, name, value string) {
 	if !strings.Contains(name, ":") {
-		h.Set(name, value)
+		// Unlike the set statement, header.set keeps everything after a
+		// newline, so only the leading whitespace is trimmed.
+		// ref: https://fiddle.fastly.dev/fiddle/a50f26fc
+		h.Set(name, variable.TrimLeadingHeaderWhitespace(value))
 		return
 	}
 	spl := strings.SplitN(name, ":", 2)

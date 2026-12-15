@@ -339,6 +339,74 @@ func Test_Header_set(t *testing.T) {
 			}
 		}
 	})
+	// Fastly strips leading spaces and tabs in every scope, but keeps a
+	// leading CR, trailing spaces and embedded newlines, and replaces every
+	// existing line of the header. A whitespace-only value is kept as it is,
+	// see variable.TrimLeadingHeaderWhitespace.
+	// ref: https://fiddle.fastly.dev/fiddle/a50f26fc (req, obj, resp)
+	// ref: https://fiddle.fastly.dev/fiddle/81e6e7be (bereq, beresp)
+	t.Run("strips leading whitespace", func(t *testing.T) {
+		newReq := func() *http.Request {
+			return http.WrapRequest(httptest.NewRequest(ghttp.MethodGet, "http://localhost:3124", nil))
+		}
+		newResp := func() *http.Response { return http.WrapResponse(&ghttp.Response{Header: ghttp.Header{}}) }
+		scopes := []struct {
+			where string
+			new   func() (*context.Context, ghttp.Header)
+		}{
+			{where: "req", new: func() (*context.Context, ghttp.Header) {
+				r := newReq()
+				return &context.Context{Request: r}, r.Header
+			}},
+			{where: "bereq", new: func() (*context.Context, ghttp.Header) {
+				r := newReq()
+				return &context.Context{BackendRequest: r}, r.Header
+			}},
+			{where: "beresp", new: func() (*context.Context, ghttp.Header) {
+				r := newResp()
+				return &context.Context{BackendResponse: r}, r.Header
+			}},
+			{where: "obj", new: func() (*context.Context, ghttp.Header) {
+				r := newResp()
+				return &context.Context{Object: r}, r.Header
+			}},
+			{where: "resp", new: func() (*context.Context, ghttp.Header) {
+				r := newResp()
+				return &context.Context{Response: r}, r.Header
+			}},
+		}
+		tests := []struct {
+			name     string
+			existing []string
+			value    string
+			expect   []string
+		}{
+			{name: "leading space", value: " x", expect: []string{"x"}},
+			{name: "leading tab", value: "\tx", expect: []string{"x"}},
+			{name: "mixed spaces and tabs", value: " \t x", expect: []string{"x"}},
+			{name: "trailing space", value: "y ", expect: []string{"y "}},
+			{name: "leading CR", value: "\rx", expect: []string{"\rx"}},
+			{name: "newline", value: "a\nb", expect: []string{"a\nb"}},
+			{name: "spaces only", value: "   ", expect: []string{"   "}},
+			{name: "replaces every line", existing: []string{"a", "b"}, value: " c", expect: []string{"c"}},
+		}
+		for _, s := range scopes {
+			for _, tt := range tests {
+				ctx, h := s.new()
+				for _, v := range tt.existing {
+					h.Add("X-Test", v)
+				}
+				_, err := Header_set(ctx, &value.Ident{Value: s.where}, &value.String{Value: "X-Test"}, &value.String{Value: tt.value})
+				if err != nil {
+					t.Errorf("%s %s: unexpected error: %s", s.where, tt.name, err)
+					continue
+				}
+				if diff := cmp.Diff(tt.expect, h.Values("X-Test")); diff != "" {
+					t.Errorf("%s %s: unexpected header lines, diff=%s", s.where, tt.name, diff)
+				}
+			}
+		}
+	})
 	t.Run("set for response", func(t *testing.T) {
 		tests := []struct {
 			name    value.Value
