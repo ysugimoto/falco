@@ -168,6 +168,12 @@ func formatChunkedString(chunk, indent string) string {
 			buf.WriteString(line + "\n")
 			continue
 		}
+		// When the next line begins inside a long string, this line opened it
+		// and its trailing whitespace is part of the string.
+		if i+1 < len(lines) && inString[i+1] {
+			buf.WriteString(indent + strings.TrimLeft(line, " \t") + "\n")
+			continue
+		}
 		buf.WriteString(indent + strings.TrimSpace(line) + "\n")
 	}
 	return buf.String()

@@ -972,6 +972,30 @@ func TestFormatIfStatement(t *testing.T) {
 			},
 		},
 		{
+			name: "chunked condition keeps trailing whitespace on the line opening a long string",
+			input: "sub vcl_recv {\n" +
+				"\tif (req.http.Header1 == \"1\" && req.http.Header2 == {\"first   \n" +
+				"\"}) {\n" +
+				"\t\tset req.http.OK = \"1\";\n" +
+				"\t}\n" +
+				"}\n",
+			expect: "sub vcl_recv {\n" +
+				"  if (\n" +
+				"    req.http.Header1 == \"1\" &&\n" +
+				"    req.http.Header2 == {\"first   \n" +
+				"\"}\n" +
+				"  ) {\n" +
+				"    set req.http.OK = \"1\";\n" +
+				"  }\n" +
+				"}\n",
+			conf: &config.FormatConfig{
+				IndentWidth:          2,
+				IndentStyle:          "space",
+				TrailingCommentWidth: 2,
+				LineWidth:            40,
+			},
+		},
+		{
 			name: "compound condition keeps long string contents",
 			input: `sub vcl_recv {
 	if (req.http.Header1 == {"first
@@ -987,6 +1011,40 @@ func TestFormatIfStatement(t *testing.T) {
       second
 "} &&
     req.http.Header2 == "2"
+  ) {
+    set req.http.OK = "1";
+  }
+}
+`,
+			conf: &config.FormatConfig{
+				IndentWidth:             2,
+				IndentStyle:             "space",
+				TrailingCommentWidth:    2,
+				LineWidth:               200,
+				BreakCompoundConditions: true,
+			},
+		},
+		{
+			// A grouped compound operand is what routes the chunk through
+			// formatChunkedStringPreserveIndent.
+			name: "grouped compound condition keeps long string contents",
+			input: `sub vcl_recv {
+	if ((req.http.Header1 == {"first
+      second
+"} && req.http.Header2 == "2") || req.http.Header3 == "3") {
+		set req.http.OK = "1";
+	}
+}
+`,
+			expect: `sub vcl_recv {
+  if (
+    (
+      req.http.Header1 == {"first
+      second
+"} &&
+      req.http.Header2 == "2"
+    ) ||
+    req.http.Header3 == "3"
   ) {
     set req.http.OK = "1";
   }
