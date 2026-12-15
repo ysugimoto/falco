@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/iotest"
 
 	"github.com/ysugimoto/falco/v2/config"
 	"github.com/ysugimoto/falco/v2/interpreter"
@@ -455,6 +457,12 @@ func TestTester(t *testing.T) {
 			filter: "*string_coercion/default.test.vcl",
 			passes: 21,
 		},
+		{
+			name:   "return upgrade in vcl_recv",
+			main:   "../../examples/testing/websocket_upgrade/default.vcl",
+			filter: "*websocket_upgrade/default.test.vcl",
+			passes: 3,
+		},
 	}
 
 	for _, tt := range tests {
@@ -846,5 +854,203 @@ sub vcl_error {
 				t.Errorf("body = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func formatConfig() *config.Config {
+	return &config.Config{
+		Linter: &config.LinterConfig{},
+		Format: &config.FormatConfig{
+			Overwrite:                  true,
+			IndentWidth:                2,
+			IndentStyle:                "space",
+			LineWidth:                  120,
+			TrailingCommentWidth:       1,
+			ExplicitStringConcat:       true,
+			ReturnStatementParenthesis: true,
+			BreakCompoundConditions:    true,
+			CommentStyle:               "none",
+		},
+	}
+}
+
+func formatFile(t *testing.T, path string) error {
+	t.Helper()
+
+	resolvers, err := resolver.NewFileResolvers(path, nil)
+	if err != nil {
+		t.Fatalf("resolve %s: %s", path, err)
+	}
+	return NewRunner(formatConfig(), nil).Format(resolvers[0])
+}
+
+func TestFormatOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "main.vcl")
+	const src = "sub vcl_recv {\n#FASTLY recv\nset req.http.X-Foo = \"bar\";\n}\n"
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatalf("write: %s", err)
+	}
+	// Set the initial mode independently of the process umask.
+	if err := os.Chmod(path, 0o640); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := formatFile(t, path); err != nil {
+		t.Fatalf("format: %s", err)
+	}
+
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read back: %s", err)
+	}
+	if !bytes.Contains(got, []byte("\n  set req.http.X-Foo = \"bar\";\n")) {
+		t.Errorf("file was not formatted: %q", got)
+	}
+
+	// The temporary file is created with 0600, so without an explicit chmod the
+	// rename would change the file's permissions.
+	stat, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %s", err)
+	}
+	if perm := stat.Mode().Perm(); perm != 0o640 {
+		t.Errorf("mode = %o, want 640", perm)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("readdir: %s", err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("%d file(s) in the directory, want only the formatted one: %v", len(entries), entries)
+	}
+}
+
+func TestFormatOverwriteFollowsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target.vcl")
+	if err := os.WriteFile(target, []byte("sub vcl_recv {\nreturn(pass);\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "main.vcl")
+	if err := os.Symlink(filepath.Base(target), link); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := formatFile(t, link); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.Readlink(link); err != nil || got != filepath.Base(target) {
+		t.Errorf("readlink = %q, %v; want %q", got, err, filepath.Base(target))
+	}
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(got, []byte("\n  return(pass);\n")) {
+		t.Errorf("target was not formatted: %q", got)
+	}
+}
+
+func TestFormatOverwriteRejectsReadOnlyFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write read-only files")
+	}
+	path := filepath.Join(t.TempDir(), "main.vcl")
+	const src = "sub vcl_recv {\nreturn(pass);\n}\n"
+	if err := os.WriteFile(path, []byte(src), 0o444); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := formatFile(t, path); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("format error = %v, want permission denied", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != src {
+		t.Errorf("read-only file was changed: %q", got)
+	}
+}
+
+func TestWriteFormattedFilePreservesOriginalOnCopyError(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "snippet.vcl")
+	const src = "set req.http.X-Foo = \"bar\";\n"
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatalf("write: %s", err)
+	}
+
+	readErr := errors.New("formatted output interrupted")
+	formatted := io.MultiReader(bytes.NewBufferString("partial output"), iotest.ErrReader(readErr))
+	if err := writeFormattedFile(path, formatted); !errors.Is(err, readErr) {
+		t.Fatalf("write error = %v, want %v", err, readErr)
+	}
+
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read back: %s", err)
+	}
+	if string(got) != src {
+		t.Errorf("original file changed: %q", got)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("readdir: %s", err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("%d file(s) in the directory, want no temporary left behind: %v", len(entries), entries)
+	}
+}
+
+func formatResolver(t *testing.T, content string, args ...string) (*config.Config, resolver.Resolver, string) {
+	t.Helper()
+
+	path := writeVCL(t, t.TempDir(), "default.vcl", content)
+	c, err := config.New(append(append([]string{"fmt"}, args...), path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rslv, err := resolver.NewGlobResolver(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, rslv[0], path
+}
+
+// The passing case is covered end to end by TestFormatVisitsEveryFile.
+func TestFormatCheckFailsOnUnformattedFile(t *testing.T) {
+	c, rslv, path := formatResolver(t, unformattedVCL, "--check")
+
+	var err error
+	stdout := captureStdout(t, func() {
+		err = NewRunner(c, nil).Format(rslv)
+	})
+	if err == nil || err.Error() != path+" requires formatting" {
+		t.Errorf("expected a requires formatting error, got %v", err)
+	}
+	if stdout != "" {
+		t.Errorf("expected nothing on stdout, got %q", stdout)
+	}
+	if got := readFile(t, path); got != unformattedVCL {
+		t.Errorf("file was modified: %q", got)
+	}
+}
+
+func TestFormatRejectsCheckWithWrite(t *testing.T) {
+	buf := captureOutput(t)
+
+	c, rslv, path := formatResolver(t, unformattedVCL, "--check", "-w")
+	if err := runFormat(NewRunner(c, nil), rslv); err != ErrExit {
+		t.Errorf("expected ErrExit, got %v", err)
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("both --check and --write")) {
+		t.Errorf("expected a flag conflict message, got %q", buf.String())
+	}
+	if got := readFile(t, path); got != unformattedVCL {
+		t.Errorf("file was modified: %q", got)
 	}
 }
