@@ -628,6 +628,66 @@ func TestIfStatement(t *testing.T) {
 			},
 			isError: false,
 		},
+		{
+			name: "undeclared director healthy as sole condition",
+			vcl: `
+			sub vcl_recv {
+				if (director.ssl_shield_miami_fl_us.healthy) {
+					header.set(req, "foo", "healthy");
+				} else {
+					header.set(req, "foo", "unhealthy");
+				}
+			}`,
+			assertions: map[string]value.Value{
+				"req.http.foo": &value.String{Value: "healthy"},
+			},
+			isError: false,
+		},
+		{
+			name: "undeclared director healthy as right operand of &&",
+			vcl: `
+			sub vcl_recv {
+				set req.url = "/foo";
+				if (req.url ~ "^/" && director.ssl_shield_miami_fl_us.healthy) {
+					header.set(req, "foo", "healthy");
+				} else {
+					header.set(req, "foo", "unhealthy");
+				}
+			}`,
+			assertions: map[string]value.Value{
+				"req.http.foo": &value.String{Value: "healthy"},
+			},
+			isError: false,
+		},
+		{
+			name: "undeclared director healthy as right operand of ||",
+			vcl: `
+			sub vcl_recv {
+				set req.url = "/foo";
+				if (req.url ~ "^/nothing" || director.ssl_shield_miami_fl_us.healthy) {
+					header.set(req, "foo", "healthy");
+				} else {
+					header.set(req, "foo", "unhealthy");
+				}
+			}`,
+			assertions: map[string]value.Value{
+				"req.http.foo": &value.String{Value: "healthy"},
+			},
+			isError: false,
+		},
+		{
+			name: "undeclared director healthy in set statement",
+			vcl: `
+			sub vcl_recv {
+				declare local var.H BOOL;
+				set var.H = director.ssl_shield_miami_fl_us.healthy;
+				header.set(req, "foo", var.H);
+			}`,
+			assertions: map[string]value.Value{
+				"req.http.foo": &value.String{Value: "1"},
+			},
+			isError: false,
+		},
 	}
 
 	for _, tt := range tests {

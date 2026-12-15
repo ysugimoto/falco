@@ -902,9 +902,10 @@ func (v *AllScopeVariables) getFromRegex(name string) (value.Value, error) {
 				return value.Null, exception.Runtime(nil, "director '%s' healthy status not set", match[1])
 			}
 			return &value.Boolean{Value: v.Healthy.Load()}, nil
-		} else {
-			return value.Null, exception.Runtime(nil, "director '%s' is not found", match[1])
 		}
+		// Same as an undeclared backend above: shield directors are generated
+		// by Fastly, so they can be referenced without a declaration.
+		return &value.Boolean{Value: true}, nil
 	}
 
 	return nil, nil

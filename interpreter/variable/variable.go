@@ -38,9 +38,9 @@ var (
 	// https://www.fastly.com/documentation/reference/vcl/variables/backend-connection/backend-connections-used/
 	backendConnectionsUsedRegex = regexp.MustCompile(`backend\.([^\.]+)\.connections_used`)
 	// https://www.fastly.com/documentation/reference/vcl/variables/backend-connection/backend-healthy/
-	backendHealthyRegex = regexp.MustCompile(`backend\.([^\.]+)\.healthy`)
+	backendHealthyRegex = regexp.MustCompile(`^backend\.([^\.]+)\.healthy$`)
 	// https://www.fastly.com/documentation/reference/vcl/variables/miscellaneous/director-healthy/
-	directorHealthyRegex = regexp.MustCompile(`director\.([^\.]+)\.healthy`)
+	directorHealthyRegex = regexp.MustCompile(`^director\.([^\.]+)\.healthy$`)
 )
 
 func doUpdateHash(left *value.String, operator string, right value.Value) error {
