@@ -9,6 +9,7 @@ import (
 func (p *Parser) registerExpressionParsers() {
 	p.prefixParsers = map[token.TokenType]prefixParser{
 		token.IDENT:            func() (ast.Expression, error) { return p.ParseIdent(), nil },
+		token.DEFAULT:          func() (ast.Expression, error) { return p.ParseIdent(), nil },
 		token.STRING:           func() (ast.Expression, error) { return p.ParseString() },
 		token.OPEN_LONG_STRING: func() (ast.Expression, error) { return p.ParseLongString() },
 		token.INT:              func() (ast.Expression, error) { return p.ParseInteger() },

@@ -122,6 +122,26 @@ backend foo {
 		assertError(t, input)
 	})
 
+	t.Run("ssl_enable_pq_kex accepts default, yes and no", func(t *testing.T) {
+		for _, v := range []string{"default", "yes", "no"} {
+			input := fmt.Sprintf(`
+backend foo {
+  .host = "example.com";
+  .ssl = true;
+  .ssl_enable_pq_kex = %s;
+}`, v)
+			assertNoError(t, input)
+		}
+	})
+
+	t.Run("invalid ssl_enable_pq_kex type", func(t *testing.T) {
+		input := `
+backend foo {
+  .ssl_enable_pq_kex = true;
+}`
+		assertError(t, input)
+	})
+
 	t.Run("invalid ssl_ciphers type", func(t *testing.T) {
 		input := `
 backend foo {
