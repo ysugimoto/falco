@@ -14,72 +14,49 @@ import (
 // Arguments may be:
 // - STRING
 // Reference: https://developer.fastly.com/reference/vcl/functions/strings/urlencode/
+// Full encoding cases are in shared/url_codec_test.go.
+// Expectations are Fastly's results from https://fiddle.fastly.dev/fiddle/7a8cc8d1
 func Test_Urlencode(t *testing.T) {
 	tests := []struct {
 		input  string
 		expect string
 	}{
-		{
-			input:  "%00",
-			expect: "",
-		},
-		{
-			input:  "ab%00c",
-			expect: "ab",
-		},
-		{
-			input:  "あ",
-			expect: "%E3%81%82",
-		},
-		{
-			input:  "𠮷😯",
-			expect: "%F0%A0%AE%B7%F0%9F%98%AF",
-		},
-		{
-			input:  "%01%02%03%04%05%06%07%08%09%0A%0B%0C%0D%0E%0F",
-			expect: "%01%02%03%04%05%06%07%08%09%0A%0B%0C%0D%0E%0F",
-		},
-		{
-			input:  "%10%11%12%13%14%15%16%17%18%19%1A%1B%1C%1D%1E%1F",
-			expect: "%10%11%12%13%14%15%16%17%18%19%1A%1B%1C%1D%1E%1F",
-		},
-		{
-			input:  " !\"#$%&'()*+,-./",
-			expect: "%20%21%22%23%24%25%26%27%28%29%2A%2B%2C-.%2F",
-		},
-		{
-			input:  "0123456789:;<=>?",
-			expect: "0123456789%3A%3B%3C%3D%3E%3F",
-		},
-		{
-			input:  "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_",
-			expect: "%40ABCDEFGHIJKLMNOPQRSTUVWXYZ%5B%5C%5D%5E_",
-		},
-		{
-			input:  "`abcdefghijklmnopqrstuvwxyz{|}~",
-			expect: "%60abcdefghijklmnopqrstuvwxyz%7B%7C%7D~",
-		},
-		{
-			input:  "%7F",
-			expect: "%7F",
-		},
-		{
-			input:  "hello world",
-			expect: "hello%20world",
-		},
+		{input: "", expect: ""},
+		// Inputs are runtime bytes. The VCL literal "%01" reaches urlencode as
+		// byte 0x01, which is why it comes back unchanged on Fastly.
+		{input: "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f", expect: "%01%02%03%04%05%06%07%08%09%0A%0B%0C%0D%0E%0F"},
+		{input: " !\"#$%&'()*+,-./", expect: "%20%21%22%23%24%25%26%27%28%29%2A%2B%2C-.%2F"},
+		{input: "hello world", expect: "hello%20world"},
+		{input: "あ", expect: "%E3%81%82"},
+		// A literal "%" is always encoded, so existing escapes are encoded again
+		{input: "a%26b c+", expect: "a%2526b%20c%2B"},
+		{input: "x%C3%A9y", expect: "x%25C3%25A9y"},
+		{input: "100%", expect: "100%25"},
+		{input: "a%zz", expect: "a%25zz"},
+		{input: "a\x80b", expect: "a%80b"},
 	}
 
-	for i, tt := range tests {
-		ret, err := Urlencode(&context.Context{}, &value.String{Value: tt.input})
+	for _, tt := range tests {
+		ctx := &context.Context{}
+		ret, err := Urlencode(ctx, &value.String{Value: tt.input})
 		if err != nil {
-			t.Errorf("[%d] Unexpected error: %s", i, err)
+			t.Errorf("urlencode(%q): unexpected error: %s", tt.input, err)
+			continue
 		}
 		if ret.Type() != value.StringType {
-			t.Errorf("[%d] Unexpected return type, expect=STRING, got=%s", i, ret.Type())
+			t.Errorf("urlencode(%q): unexpected return type, expect=STRING, got=%s", tt.input, ret.Type())
+			continue
+		}
+		if ctx.FastlyError != nil {
+			t.Errorf("urlencode(%q): unexpected fastly.error %q", tt.input, ctx.FastlyError.Value)
 		}
 		v := value.Unwrap[*value.String](ret)
+		if v.IsNotSet {
+			t.Errorf("urlencode(%q): result is not set", tt.input)
+			continue
+		}
 		if diff := cmp.Diff(tt.expect, v.Value); diff != "" {
-			t.Errorf("[%d] Return value unmatch, diff=%s", i, diff)
+			t.Errorf("urlencode(%q) mismatch (-want +got):\n%s", tt.input, diff)
 		}
 	}
 }

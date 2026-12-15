@@ -36,10 +36,5 @@ func Urlencode(ctx *context.Context, args ...value.Value) (value.Value, error) {
 	}
 
 	input := value.Unwrap[*value.String](args[0]).Value
-	enc, err := shared.UrlEncode(input)
-	if err != nil {
-		return &value.String{IsNotSet: true}, errors.New(Urlencode_Name, err.Error())
-	}
-
-	return &value.String{Value: enc}, nil
+	return &value.String{Value: shared.UrlEncode(input)}, nil
 }

@@ -36,10 +36,10 @@ func Urldecode(ctx *context.Context, args ...value.Value) (value.Value, error) {
 	}
 
 	input := value.Unwrap[*value.String](args[0]).Value
-	dec, err := shared.UrlDecode(input)
-	if err != nil {
-		return &value.String{IsNotSet: true}, errors.New(Urldecode_Name, err.Error())
+	// An invalid escape gives a not-set result on Fastly, not an error
+	dec, ok := shared.UrlDecode(input)
+	if !ok {
+		return &value.String{IsNotSet: true}, nil
 	}
-
 	return &value.String{Value: dec}, nil
 }
