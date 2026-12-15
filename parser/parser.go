@@ -244,6 +244,11 @@ func (p *Parser) ParseVCLOrSnippet() (*ast.VCL, error) {
 		Statements: statements,
 		IsSnippet:  true,
 	}
+	// Current token is EOF, so its leading comments are the comments that follow
+	// the last statement.
+	if len(p.curToken.Leading) > 0 {
+		vcl.Trailing = p.curToken.Leading
+	}
 	return vcl, nil
 }
 
@@ -257,6 +262,12 @@ func (p *Parser) ParseVCL() (*ast.VCL, error) {
 		} else if stmt != nil {
 			vcl.Statements = append(vcl.Statements, stmt)
 		}
+	}
+
+	// The loop ends on EOF, so its leading comments are the comments that follow
+	// the last declaration.
+	if len(p.curToken.Leading) > 0 {
+		vcl.Trailing = p.curToken.Leading
 	}
 
 	return vcl, nil
@@ -306,7 +317,9 @@ func (p *Parser) Parse() (ast.Statement, error) {
 func (p *Parser) ParseSnippetVCL() ([]ast.Statement, error) {
 	var statements []ast.Statement
 
-	for !p.PeekTokenIs(token.EOF) {
+	// Loop on the current token rather than the peek token: a goto destination is a
+	// single-token statement, so a snippet ending with one has EOF as its peek token.
+	for !p.CurTokenIs(token.EOF) {
 		var stmt ast.Statement
 		var err error
 
@@ -363,16 +376,16 @@ func (p *Parser) ParseSnippetVCL() ([]ast.Statement, error) {
 				stmt, err = p.ParseGotoDestination()
 			}
 		default:
-			err = UnexpectedToken(p.peekToken)
+			err = UnexpectedToken(p.curToken)
 		}
 
 		if err != nil {
 			return nil, errors.WithStack(err)
 		}
 		statements = append(statements, stmt)
-		p.NextToken() // point to statement
+		p.NextToken() // point to the next statement, or EOF
 	}
 
-	p.NextToken() // point to EOF
+	// Stay on EOF: advancing past it would drop the comments it carries.
 	return statements, nil
 }
