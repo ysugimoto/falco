@@ -1,6 +1,7 @@
 package terraform
 
 import (
+	"bytes"
 	"os"
 	"testing"
 
@@ -519,5 +520,40 @@ func TestDynamicSnippetContentUnknownServiceID(t *testing.T) {
 	}
 	if diff := cmp.Diff(expected, services[0].DynamicSnippets[0]); diff != "" {
 		t.Errorf("Dynamic snippet should not receive content for unknown service_id, diff=%s", diff)
+	}
+}
+
+// An OpenTofu plan must produce the same services as the equivalent Terraform
+// plan. The fixtures cover every resource type matched by provider name:
+// services, ACL entries, dictionary items and dynamic snippet content.
+func TestUnmarshalOpenTofuProvider(t *testing.T) {
+	fixtures := []string{
+		"./data/terraform-valid.json",
+		"./data/terraform-entry-items.json",
+		"./data/terraform-dynamic-snippet.json",
+	}
+	for _, fileName := range fixtures {
+		t.Run(fileName, func(t *testing.T) {
+			tfBuf, err := os.ReadFile(fileName)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tofuBuf := bytes.ReplaceAll(tfBuf, []byte("registry.terraform.io"), []byte("registry.opentofu.org"))
+			if bytes.Equal(tfBuf, tofuBuf) {
+				t.Fatalf("Fixture %s has no registry.terraform.io provider to replace", fileName)
+			}
+
+			expected, err := unmarshalTerraformPlannedInput(tfBuf)
+			if err != nil {
+				t.Fatalf("Unexpected error unmarshalling Terraform plan: %s", err)
+			}
+			actual, err := unmarshalTerraformPlannedInput(tofuBuf)
+			if err != nil {
+				t.Fatalf("Unexpected error unmarshalling OpenTofu plan: %s", err)
+			}
+			if diff := cmp.Diff(expected, actual); diff != "" {
+				t.Errorf("OpenTofu plan mismatch, diff=%s", diff)
+			}
+		})
 	}
 }

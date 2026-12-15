@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -560,20 +561,77 @@ func (r *Runner) Format(rslv resolver.Resolver) error {
 	}
 
 	formatted := formatter.New(r.config.Format).Format(vcl)
-	var w io.Writer
-	if r.config.Format.Overwrite {
-		writeln(cyan, "Formatted %s.", main.Name)
-		fp, err := os.OpenFile(main.Name, os.O_TRUNC|os.O_WRONLY, 0o644)
+	if r.config.Format.Check {
+		formattedBuf := new(strings.Builder)
+		_, err := io.Copy(formattedBuf, formatted)
 		if err != nil {
 			return errors.WithStack(err)
 		}
-		defer fp.Close()
-		w = fp
-	} else {
-		w = os.Stdout
+		formattedString := formattedBuf.String()
+		if main.Data != formattedString {
+			return errors.WithStack(fmt.Errorf("%s requires formatting", main.Name))
+		}
+		return nil
 	}
-	if _, err := io.Copy(w, formatted); err != nil {
+	if !r.config.Format.Overwrite {
+		if _, err := io.Copy(os.Stdout, formatted); err != nil {
+			return err
+		}
+		return nil
+	}
+
+	if err := writeFormattedFile(main.Name, formatted); err != nil {
 		return err
 	}
+	writeln(cyan, "Formatted %s.", main.Name)
+	return nil
+}
+
+func writeFormattedFile(name string, formatted io.Reader) error {
+	// Rename must replace the target, not a symlink pointing to it.
+	target, err := filepath.EvalSymlinks(name)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	// Rename checks directory permissions, so check write access to the file
+	// itself without truncating it.
+	original, err := os.OpenFile(target, os.O_WRONLY, 0)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	if err := original.Close(); err != nil {
+		return errors.WithStack(err)
+	}
+
+	// Keep the temporary file on the same filesystem for atomic replacement.
+	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".falco-")
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	tmpName := tmp.Name()
+	// Also runs on a panic unwind, so a failure leaves no temporary file behind.
+	defer func() {
+		tmp.Close()
+		os.Remove(tmpName)
+	}()
+
+	if _, err := io.Copy(tmp, formatted); err != nil {
+		return errors.WithStack(err)
+	}
+	if err := tmp.Close(); err != nil {
+		return errors.WithStack(err)
+	}
+	// os.CreateTemp uses 0600, so carry over the original permissions.
+	stat, err := os.Stat(target)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	if err := os.Chmod(tmpName, stat.Mode().Perm()); err != nil {
+		return errors.WithStack(err)
+	}
+	if err := os.Rename(tmpName, target); err != nil {
+		return errors.WithStack(err)
+	}
+
 	return nil
 }

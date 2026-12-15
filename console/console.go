@@ -9,6 +9,7 @@ import (
 	"github.com/fatih/color"
 	"github.com/mattn/go-colorable"
 	"github.com/pkg/errors"
+	"github.com/ysugimoto/falco/v2/ast"
 	"github.com/ysugimoto/falco/v2/interpreter"
 	"github.com/ysugimoto/falco/v2/interpreter/context"
 	"github.com/ysugimoto/falco/v2/interpreter/exception"
@@ -140,12 +141,13 @@ func evaluateInput(ip *interpreter.Interpreter, line string) (string, error) {
 	).ParseSnippetVCL()
 
 	if err != nil {
-		// If parser raises an error of parser.ParseError, attempt to evaluate as expression
-		if out, expErr := evaluateExpression(ip, strings.TrimSuffix(line, ";")); expErr != nil {
+		// Input that is not a statement may be an expression. If it parses as one, its
+		// evaluation error is more useful than the statement error.
+		exp, expErr := parseExpression(strings.TrimSuffix(line, ";"))
+		if expErr != nil {
 			return "", err
-		} else {
-			return out, nil
 		}
+		return processExpression(ip, exp)
 	}
 	// If parser returns empty statements, attempt to evaluate as expression
 	if len(statements) == 0 {
@@ -161,11 +163,19 @@ func evaluateInput(ip *interpreter.Interpreter, line string) (string, error) {
 
 // evaluateExpression evaluates as expression in the interpreter
 func evaluateExpression(ip *interpreter.Interpreter, line string) (string, error) {
-	psr := parser.New(lexer.NewFromString("(" + line + ")"))
-	exp, err := psr.ParseExpression(parser.LOWEST)
+	exp, err := parseExpression(line)
 	if err != nil {
 		return "", err
 	}
+	return processExpression(ip, exp)
+}
+
+func parseExpression(line string) (ast.Expression, error) {
+	psr := parser.New(lexer.NewFromString("(" + line + ")"))
+	return psr.ParseExpression(parser.LOWEST)
+}
+
+func processExpression(ip *interpreter.Interpreter, exp ast.Expression) (string, error) {
 	val, err := ip.ProcessExpression(exp)
 	if err != nil {
 		if re, ok := err.(*exception.Exception); ok {
