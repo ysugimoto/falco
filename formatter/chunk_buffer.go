@@ -335,9 +335,6 @@ func (c *ChunkBuffer) chunkString(state *ChunkState, expr string) string {
 	// carries its own line feeds. Only the text before its first line feed shares
 	// the current line, so that is what has to fit inside the line width, and the
 	// column it leaves behind is the width of the text after its last line feed.
-	// Counting the whole chunk instead makes the state a total of the characters
-	// written rather than a column, and the chunk after it is then folded onto a
-	// new line to respect a limit the line never came near.
 	width := len(prefix + expr)
 	if i := strings.Index(expr, "\n"); i >= 0 {
 		width = len(prefix) + i

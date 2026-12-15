@@ -266,12 +266,14 @@ func TestFormatMultiLineStringConcatenation(t *testing.T) {
   synthetic var.html;
 }
 `
-	assert(t, input, expect, &config.FormatConfig{
+	conf := &config.FormatConfig{
 		IndentWidth:          2,
 		IndentStyle:          "space",
 		LineWidth:            120,
 		ExplicitStringConcat: true,
-	})
+	}
+	formatted := assert(t, input, expect, conf)
+	assert(t, formatted, expect, conf)
 }
 
 func TestFormatBoilerplateFile(t *testing.T) {
