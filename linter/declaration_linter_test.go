@@ -98,6 +98,18 @@ backend foo {
 		assertNoError(t, input)
 	})
 
+	t.Run("pass with role authentication", func(t *testing.T) {
+		input := `
+backend s3_origin {
+  .host = "example.s3.us-east-1.amazonaws.com";
+  .iam_vendor = "aws";
+  .iam_product = "s3";
+  .iam_region = "us-east-1";
+  .iam_role = "arn:aws:iam::123456789012:role/fastly-s3-access";
+}`
+		assertNoError(t, input)
+	})
+
 	t.Run("invalid backend name", func(t *testing.T) {
 		input := `
 backend foo-bar {
