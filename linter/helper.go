@@ -231,6 +231,10 @@ var BackendPropertyTypes = map[string]types.Type{
 	"always_use_host_header":   types.BoolType,
 	"bypass_local_route_table": types.BoolType,
 	"prefer_ipv6":              types.BoolType,
+	"iam_vendor":               types.StringType,
+	"iam_product":              types.StringType,
+	"iam_region":               types.StringType,
+	"iam_role":                 types.StringType,
 }
 
 var BackendProbePropertyTypes = map[string]types.Type{
