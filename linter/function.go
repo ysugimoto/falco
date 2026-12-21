@@ -3,6 +3,7 @@ package linter
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/ysugimoto/falco/v2/ast"
 	"github.com/ysugimoto/falco/v2/linter/context"
@@ -114,6 +115,19 @@ func (l *Linter) lintFunctionArguments(fn *context.BuiltinFunction, calledFn fun
 	}
 
 	// Special cases
+	if calledFn.name == "accept.encoding_lookup" {
+		encodings, listLiteral := calledFn.arguments[0].(*ast.String)
+		fallback, fallbackLiteral := calledFn.arguments[1].(*ast.String)
+		if listLiteral && fallbackLiteral && fallback.Value == "identity" &&
+			slices.Contains(strings.Split(encodings.Value, ":"), fallback.Value) {
+			l.Error((&LintError{
+				Severity: ERROR,
+				Token:    encodings.Token,
+				Message:  "Remove identity from the encoding list when it is the fallback for accept.encoding_lookup.",
+			}).Match(FUNCTION_ARGUMENTS).Ref(fn.Reference))
+		}
+	}
+
 	if calledFn.name == "regsub" || calledFn.name == "regsuball" {
 		if !isTypeLiteral(calledFn.arguments[1]) {
 			l.Error(&LintError{

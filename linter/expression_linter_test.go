@@ -194,6 +194,29 @@ sub foo {
 	})
 }
 
+func TestAcceptEncodingLookup(t *testing.T) {
+	t.Run("identity in both the encodings and the fallback", func(t *testing.T) {
+		assertErrorWithSeverity(t, `
+sub foo {
+	set req.http.Accept-Encoding = accept.encoding_lookup("br:gzip:identity", "identity", req.http.Accept-Encoding);
+}`, ERROR)
+	})
+
+	t.Run("identity only as the fallback", func(t *testing.T) {
+		assertNoError(t, `
+sub foo {
+	set req.http.Accept-Encoding = accept.encoding_lookup("br:gzip", "identity", req.http.Accept-Encoding);
+}`)
+	})
+
+	t.Run("non-literal fallback", func(t *testing.T) {
+		assertNoError(t, `
+sub foo {
+	set req.http.Accept-Encoding = accept.encoding_lookup("br:gzip:identity", req.http.Fallback, req.http.Accept-Encoding);
+}`)
+	})
+}
+
 func TestH2Push(t *testing.T) {
 	t.Run("pass: h2.push with one argument", func(t *testing.T) {
 		input := `
